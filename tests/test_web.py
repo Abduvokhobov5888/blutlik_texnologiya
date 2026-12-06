@@ -16,7 +16,7 @@ from sqlalchemy import select
 
 from bulutskan.config import Settings
 from bulutskan.scanner.docker import DockerClient
-from bulutskan.services import setup
+from bulutskan.services import jobs, setup
 from bulutskan.services.demo import import_demo
 from bulutskan.services.users import add_user, get_user, set_password
 from bulutskan.storage.db import Database
@@ -349,6 +349,20 @@ def test_iac_upload_validation(admin: TestClient) -> None:
     assert "Navbatda" in admin.get(f"/scans/{uid}").text
     status = admin.get(f"/scans/{uid}/status")
     assert status.status_code == 200 and "HX-Refresh" not in status.headers
+
+
+def test_scan_status_poll_updates_header_badge(admin: TestClient) -> None:
+    """Regressiya (Windows, 2026-12-06): tekshiruv ishlayotganda sarlavhada “Navbatda” qolib ketardi."""
+    token = csrf(admin, "/scan/iac")
+    ok = {"files": ("main.tf", io.BytesIO(b'resource "aws_s3_bucket" "b" {}\n'), "text/plain")}
+    uid = admin.post("/scan/iac", data={"csrf_token": token}, files=ok,
+                     follow_redirects=False).headers["location"].rsplit("/", 1)[1]
+    assert 'id="scan-status-badge"' in admin.get(f"/scans/{uid}").text
+    assert jobs.claim_next(db_of(admin), "w") is not None  # worker tekshiruvni oldi
+    status = admin.get(f"/scans/{uid}/status").text
+    badge = re.search(r'<span id="scan-status-badge"[^>]*>([^<]*)</span>', status)
+    assert badge is not None and 'hx-swap-oob="true"' in badge.group(0)
+    assert badge.group(1) == "Bajarilmoqda" and "status-running" in badge.group(0)
 
 
 # ------------------------------------------------------------- namoyish sahifalari

@@ -3,3 +3,5 @@
   {% else %}<p><span class="spinner"></span> {{ t("Tekshirilmoqda: skanerlar tarmoqsiz konteynerlarda ishlayapti…") }}</p>{% endif %}
   <progress></progress>
 </div>
+{# Sarlavhadagi belgi ham yangilansin: aks holda tekshiruv ishlayotganda "Navbatda" bo‘lib qolardi #}
+<span id="scan-status-badge" hx-swap-oob="true" class="status status-{{ scan.status }}">{{ t(status_uz.get(scan.status, scan.status)) }}</span>

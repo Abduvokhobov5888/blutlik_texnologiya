@@ -5,7 +5,7 @@
 {% set summ = scan.summary or {} %}
 {% set gbs = summ.get("groups_by_severity", {}) %}
 <section class="card meta">
-  <span class="status status-{{ scan.status }}">{{ t(status_uz.get(scan.status, scan.status)) }}</span>
+  <span id="scan-status-badge" class="status status-{{ scan.status }}">{{ t(status_uz.get(scan.status, scan.status)) }}</span>
   <span>{{ t("IaC fayllari") if scan.kind == "iac" else t("Konteyner obrazi") }}</span>
   {% if scan.is_demo %}<span class="pill pill-demo">{{ t("namoyish: III bob eksperimenti") }}</span>{% endif %}
   <span class="muted">{{ t("Boshlangan") }}: {{ fmt_dt(scan.created_at) }}</span>

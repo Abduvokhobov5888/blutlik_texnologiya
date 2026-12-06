@@ -9,7 +9,7 @@
 stages: [security]
 
 variables:
-  BULUTSKAN_REF: v1.0.0
+  BULUTSKAN_REF: v1.0.1
   BULUTSKAN_DATA_DIR: "$CI_PROJECT_DIR/.bulutskan"
   DOCKER_HOST: tcp://docker:2375
   DOCKER_TLS_CERTDIR: ""

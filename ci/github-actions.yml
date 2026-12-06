@@ -20,7 +20,7 @@ permissions:
 env:
   BULUTSKAN_DATA_DIR: ${{ github.workspace }}/.bulutskan
   # O‘rnatiladigan versiya: tegni qotiring (main emas).
-  BULUTSKAN_REF: v1.0.0
+  BULUTSKAN_REF: v1.0.1
 
 jobs:
   scan:

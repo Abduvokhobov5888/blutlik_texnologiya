@@ -50,7 +50,7 @@ Ikkala qiymat bir xil bo‘lishi kerak. `Get-FileHash` katta harflarda chiqaradi
 1. Ish stolidagi **BulutSkan** belgisini bosing. Qora oyna ochiladi, unda quyidagiga o‘xshash yozuv chiqadi:
 
    ```text
-   BulutSkan 1.0.0 ishlayapti: http://127.0.0.1:8000/
+   BulutSkan 1.0.1 ishlayapti: http://127.0.0.1:8000/
    Ma’lumotlar katalogi: C:\Users\...\AppData\Local\BulutSkan\data
    Dasturni to‘xtatish uchun shu oynani yoping (yoki Ctrl+C).
    ```
@@ -149,6 +149,21 @@ Toza kompyuterda (yoki BulutSkan hech qachon o‘rnatilmagan Windows foydalanuvc
 
 GitHub Actions har bir versiyada 1–4, 7–11, 16 va 19-qadamlarni avtomatik tekshiradi (`.github/workflows/build.yml`, “Windows o‘rnatuvchisi” ishi). Unda Docker Linux konteynerlari yo‘q, shuning uchun 12–15-qadamlar faqat haqiqiy kompyuterda tekshiriladi.
 
+### 8.1. Haqiqiy sinov natijalari (2026-12-06)
+
+Muallif kompyuterida o‘tkazildi: Windows 11 Pro, Docker Desktop 4.100.1 (Engine 29.9.3, WSL 2, Linux konteynerlari, 7,6 GB xotira), internet Docker Desktop proksisi orqali. Avval v1.0.0 o‘rnatildi, topilgan xatolar tuzatilgach 12–15-qadamlar qayta o‘tkazildi.
+
+| № | Natija |
+|---|---|
+| 1 | SHA-256 `e12db422…5f907`, `SHA256SUMS.txt` bilan mos |
+| 2–3 | Jim o‘rnatish (`/VERYSILENT`) chiqish kodi 0; ish stoli va Start menyusida belgi bor; `BulutSkan 1.0.0` |
+| 4 | `http://127.0.0.1:8000/` ochildi, ma’lumotlar katalogi `%LOCALAPPDATA%\BulutSkan\data` |
+| 7 | Boshqaruv paneli: 16 ta namoyish tekshiruvi |
+| 12 | Docker yashil: 29.9.3, Linux konteynerlari. **Xato topildi va tuzatildi:** usta 25-noyabrda yopilgan dasturdan qolgan amalni “66%” da ko‘rsatib, tugmasiz qotib qolardi |
+| 13 | Uchala vosita digest bo‘yicha mos; Checkov qulflandi (`sha256:dcc10975…`); Trivy, Trivy Java va Grype bazalari yuklandi (Java bazasi ~5 daqiqa). **Xato topildi va tuzatildi:** Trivy Java bazasi (~965 MB) konteynerdagi 512 MB `/tmp` ga sig‘may, “no space left on device” bilan yiqilardi, xato matni o‘rnida esa faqat progress bar ko‘rinardi |
+| 14 | `alpine:3.20`: “Tugadi”, 65 s (Trivy 1,1 s, Grype 60 s); 3 ta noyob CVE, 1 tasi tasdiqlangan; EOL ogohlantirishi (Alpine 3.20) |
+| 15 | Namoyish IaC: Checkov 36/40, KICS 34/40, Trivy 32/40; Jaccard 0,842 / 0,838 / 0,784; hech biri topmagan: DF-03, K8S-09 — III bob bilan aynan bir xil |
+
 ## 9. Muammolar va yechimlar
 
 | Muammo | Yechim |
@@ -159,4 +174,7 @@ GitHub Actions har bir versiyada 1–4, 7–11, 16 va 19-qadamlarni avtomatik te
 | 8000-port band | Dastur keyingi bo‘sh portni (8001, 8002, …) o‘zi tanlaydi; manzil oynada ko‘rinadi |
 | Ustada “Docker Desktop topilmadi”, lekin u o‘rnatilgan | Docker Desktop’ni ishga tushiring va bir daqiqa kuting. Dastur Docker’ni `PATH` dan, topilmasa `C:\Program Files\Docker\Docker\resources\bin\docker.exe` dan oladi |
 | Obraz yoki baza yuklanmayapti | Docker Desktop → Settings → Resources → Proxies sozlamasini tekshiring |
+| Baza yuklanmadi: “Joy yetmadi (no space left on device)” | C: diskdagi bo‘sh joyni va Docker Desktop disk hajmini (Settings → Resources) tekshiring. Bazalar uchun ~5 GB joy kerak. (1.0.0 da Trivy Java bazasi bo‘sh joy bo‘lsa ham shu xato bilan yiqilardi: 1.0.1 da tuzatilgan) |
+| Usta “…yuklab olinmoqda” holatida qotib qoldi, tugmalar yo‘q | 1.0.0 da dastur amal bajarilayotganda yopilsa shunday bo‘lardi. 1.0.1 ga yangilang: dastur qayta ochilganda yarim qolgan amal yopiladi va tugmalar qaytadi. Bazalar yuklanayotganda dastur oynasini yopmang |
+| Docker Desktop ochilmayapti: “initializing Secrets Engine … engine.sock” | Xato oynasida **Quit** ni bosing va Docker Desktop’ni qayta oching (muallif kompyuterida ikkinchi urinishda ishga tushdi). **Reset to factory defaults** ni faqat oxirgi chora sifatida bosing: u Docker sozlamalarini (proksi bilan birga) tiklaydi va obrazlarni o‘chirishi mumkin, keyin vositalarni qayta yuklash kerak bo‘ladi |
 | Parolni unutdim | PowerShell: `& "$env:LOCALAPPDATA\Programs\BulutSkan\BulutSkan.exe" user passwd admin` |

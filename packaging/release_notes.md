@@ -2,6 +2,17 @@
 
 IaC fayllari (Terraform, Kubernetes, Dockerfile) va konteyner obrazlarini Checkov, KICS, Trivy va Grype bilan tekshiruvchi mahalliy platforma. Natijalar konsensus asosida baholanadi. Platforma Andijon davlat universiteti magistrlik dissertatsiyasining amaliy natijasi.
 
+### 1.0.1 da tuzatilgan
+
+Windows kompyuterdagi haqiqiy sinovda (Docker bilan skanerlash) topilgan xatolar:
+
+- **Trivy Java bazasi yuklanmasdi:** ~965 MB arxiv konteynerdagi 512 MB vaqtinchalik xotiraga sig‘masdi (“no space left on device”). Endi vaqtinchalik fayllar diskka yoziladi.
+- **Sozlash ustasi qotib qolardi:** bazalar yuklanayotganda dastur yopilsa, keyingi ochilishda usta “…yuklab olinmoqda” holatida tugmasiz qolardi. Endi yarim qolgan amal yopiladi va qayta boshlash mumkin.
+- Ustadagi xato xabarida yuklash jarayoni qatorlari o‘rniga asl sabab ko‘rsatiladi.
+- Tekshiruv sahifasining sarlavhasidagi holat (“Navbatda” → “Bajarilmoqda”) endi yangilanib turadi.
+
+Yangilash: yangi `BulutSkan_Setup.exe` ni eski versiya ustidan o‘rnating. Akkauntlar, tekshiruvlar tarixi va bazalar saqlanib qoladi.
+
 ### O‘rnatish
 
 1. `BulutSkan_Setup.exe` faylini yuklab oling.

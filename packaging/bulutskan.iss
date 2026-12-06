@@ -1,7 +1,7 @@
 ﻿; BulutSkan o‘rnatuvchisi (Inno Setup 6). Fayl UTF-8 (BOM bilan) saqlanadi.
 ;
 ; Yig‘ish (avval PyInstaller: dist\BulutSkan\BulutSkan.exe):
-;   iscc /DAppVersion=1.0.0 packaging\bulutskan.iss
+;   iscc /DAppVersion=1.0.1 packaging\bulutskan.iss
 ; Natija: dist\BulutSkan_Setup.exe
 ;
 ; O‘rnatish administrator huquqisiz, joriy foydalanuvchi uchun:

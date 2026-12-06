@@ -16,8 +16,10 @@ Hujjat oxirida **haqiqiy sinov qadamlari** jadvali bor (8-bo‘lim). O‘rnatuvc
 
 ## 2. Yuklab olish
 
-1. Repozitoriyning **Releases** sahifasini oching va eng so‘nggi versiyani tanlang.
-2. **Assets** bo‘limidan ikkita faylni yuklab oling: `BulutSkan_Setup.exe` va `SHA256SUMS.txt`.
+1. Ikkita faylni yuklab oling. Havolalar har doim eng so‘nggi versiyani beradi:
+   - [BulutSkan_Setup.exe](https://github.com/Abduvokhobov5888/blutlik_texnologiya/releases/latest/download/BulutSkan_Setup.exe)
+   - [SHA256SUMS.txt](https://github.com/Abduvokhobov5888/blutlik_texnologiya/releases/latest/download/SHA256SUMS.txt)
+2. Barcha versiyalar [Releases](https://github.com/Abduvokhobov5888/blutlik_texnologiya/releases/latest) sahifasida, **Assets** bo‘limida turadi. Repozitoriy bosh sahifasidagi README’ning eng tepasida ham yuklab olish havolasi bor.
 3. Fayl buzilmaganini tekshiring. PowerShell’da yuklab olingan papkada quyidagini bajaring:
 
 ```powershell

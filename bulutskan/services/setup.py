@@ -23,6 +23,13 @@ from bulutskan.storage.db import Database, utcnow
 from bulutskan.storage.tables import Setting, SetupTask
 
 ACTIONS = ("check", "pull", "lock_checkov", "build_checkov", "db_update")
+ACTION_LABELS = {
+    "check": "Qayta tekshirish",
+    "pull": "Vosita obrazlarini yuklab olish",
+    "lock_checkov": "Checkov’ni qulflash",
+    "build_checkov": "Checkov’ni yig‘ish",
+    "db_update": "Bazalarni yuklab olish",
+}
 GRYPE_MAX_AGE_DAYS = 5  # Grype 120 soatdan eski bazani qabul qilmaydi
 STALE_WARN_DAYS = 4
 
@@ -203,6 +210,25 @@ def claim_task(db: Database) -> int | None:
     with db.engine.begin() as conn:
         row = conn.execute(stmt).fetchone()
     return int(row[0]) if row else None
+
+
+def fail_orphaned_tasks(db: Database) -> int:
+    """Oldingi jarayondan ``running`` holatida qolgan amallarni ``failed`` qiladi.
+
+    Usta amallarini faqat worker bajaradi. Dastur amal o‘rtasida yopilsa (masalan,
+    bazalar yuklanayotganda oyna yopilsa), amal ``running`` bo‘lib qoladi: usta
+    uni tugashini kutib, tugmalarni ko‘rsatmaydi va qotib qoladi. Worker ishga
+    tushganda bunday amalni hech kim bajarmayotgan bo‘ladi, shuning uchun u
+    yopiladi. ``queued`` amallarga tegilmaydi: ularni worker o‘zi oladi.
+    """
+    with db.session() as s:
+        tasks = list(s.scalars(select(SetupTask).where(SetupTask.status == "running")))
+        for task in tasks:
+            label = ACTION_LABELS.get(task.action, task.action)
+            task.status, task.progress, task.finished_at = "failed", 100, utcnow()
+            task.message = (f"“{label}” amali yakunlanmadi: dastur u bajarilayotganda yopilgan. "
+                            "“Qayta tekshirish” ni bosing, so‘ng amalni qayta boshlang.")
+        return len(tasks)
 
 
 def execute_task(db: Database, task_id: int, settings: Settings, client: DockerClient) -> None:

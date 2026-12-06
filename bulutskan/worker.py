@@ -73,7 +73,9 @@ class Worker:
         self.db = db
         self.client_factory = client_factory or (lambda: DockerClient(docker_bin=settings.docker_bin))
         self.worker_id = worker_id or f"{socket.gethostname()}:{os.getpid()}"
-        self._last_housekeeping = 0.0
+        # -inf: birinchi housekeeping ishga tushishi bilanoq bajariladi (0.0 bo‘lsa,
+        # kompyuter 1 soatdan kam ishlagan bo‘lsa, u bir soat kechikardi).
+        self._last_housekeeping = float("-inf")
 
     # ------------------------------------------------------------ bitta vazifa
 
@@ -171,6 +173,12 @@ class Worker:
     def run_forever(self, stop: threading.Event, slots: int | None = None) -> None:
         """``slots`` ta parallel oqim bilan navbatni kuzatadi."""
         n = slots or self.settings.effective_worker_slots
+        try:
+            orphaned = setup.fail_orphaned_tasks(self.db)
+            if orphaned:
+                log.warning("Oldingi ishga tushirishdan qolgan %d ta sozlash amali yopildi", orphaned)
+        except Exception:  # noqa: BLE001 - worker baribir ishga tushishi kerak
+            log.exception("Yakunlanmagan sozlash amallarini yopib bo‘lmadi")
 
         def loop() -> None:
             while not stop.is_set():

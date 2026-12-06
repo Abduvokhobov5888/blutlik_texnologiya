@@ -136,6 +136,61 @@ def test_run_forever_stops(settings, db) -> None:
     assert not t.is_alive()
 
 
+def test_orphaned_setup_task_is_failed_on_worker_start(settings, db) -> None:
+    """Regressiya: bazalar yuklanayotganda dastur yopilgan, ``db_update`` abadiy ``running`` bo‘lib qolgan.
+
+    Windows’dagi haqiqiy sinovda (2026-12-06) usta 25-noyabrdagi amalni “66%” da
+    ko‘rsatib, birorta tugmani chiqarmay qotib qoldi.
+    """
+    from bulutskan.services import setup
+    from bulutskan.storage.tables import SetupTask
+
+    orphan_id = setup.enqueue_task(db, "db_update", None)
+    assert setup.claim_task(db) == orphan_id  # eski jarayon amalni olgan va yopilgan
+    with db.session() as s:
+        queued = SetupTask(action="check")
+        s.add(queued)
+        s.flush()
+        queued_id = queued.id
+
+    stop = threading.Event()
+    stop.set()  # worker darhol to‘xtaydi: faqat ishga tushishdagi tozalash bajariladi
+    _worker(settings, db, FakeDocker(settings)).run_forever(stop, 1)
+
+    with db.session() as s:
+        orphan = s.get(SetupTask, orphan_id)
+        assert orphan is not None and orphan.status == "failed" and orphan.finished_at is not None
+        assert "Bazalarni yuklab olish" in (orphan.message or "") and "yakunlanmadi" in (orphan.message or "")
+        still_queued = s.get(SetupTask, queued_id)
+        assert still_queued is not None and still_queued.status == "queued"  # navbatdagiga tegilmaydi
+    assert setup.fail_orphaned_tasks(db) == 0
+
+
+def test_housekeeping_runs_at_startup(settings, db, monkeypatch) -> None:
+    """Housekeeping ishga tushishi bilan bajariladi, kompyuter qancha ishlaganidan qat’i nazar.
+
+    Avval ``_last_housekeeping = 0.0`` edi: ``time.monotonic()`` (Windows’da tizim
+    ishlagan vaqt) 3600 dan kichik bo‘lsa, to‘xtab qolgan tekshiruvlar bir soat
+    ``running`` bo‘lib turardi.
+    """
+    monkeypatch.setattr("bulutskan.worker.time.monotonic", lambda: 100.0)  # kompyuter 100 s oldin yoqilgan
+    stop = threading.Event()
+    w = _worker(settings, db, FakeDocker(settings))
+    calls: list[int] = []
+
+    def housekeeping() -> None:
+        calls.append(1)
+        stop.set()
+
+    monkeypatch.setattr(w, "housekeeping", housekeeping)
+    t = threading.Thread(target=w.run_forever, args=(stop, 1))
+    t.start()
+    t.join(timeout=10)
+    stop.set()
+    t.join(timeout=15)
+    assert calls == [1]
+
+
 def test_queue_position(db) -> None:
     a = _enqueue(db, kind="image", target="a", request={})
     b = _enqueue(db, kind="image", target="b", request={})

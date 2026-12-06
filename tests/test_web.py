@@ -465,6 +465,29 @@ def test_setup_wizard_without_docker_offers_demo(admin: TestClient) -> None:
     assert admin.get("/health").json()["demo_scans"] == 16
 
 
+def test_setup_wizard_recovers_after_app_was_closed_mid_task(admin: TestClient) -> None:
+    """Regressiya: yopilgan dasturdan qolgan ``running`` amal ustani tugmasiz qoldirardi."""
+    db = db_of(admin)
+    stale = {"checked_at": "2026-11-25T18:04:23", "docker": {"status": "green", "message": "Docker ishlayapti"},
+             "databases": {"status": "red", "message": "Bazalarni yuklab olish yoki yangilash kerak",
+                           "action": "db_update", "items": []}}
+    with db.session() as s:
+        setup.save_setting(s, "setup_state", stale)
+    setup.enqueue_task(db, "db_update", None)
+    setup.claim_task(db)
+    stuck = admin.get("/tools/status").text
+    assert "Qayta tekshirish" not in stuck and 'hx-trigger="every 1s"' in stuck  # qotib qolgan holat
+
+    assert setup.fail_orphaned_tasks(db) == 1  # worker ishga tushganda shunday qiladi
+    page = admin.get("/tools/status").text
+    assert "Amal bajarilmadi" in page and "dastur u bajarilayotganda yopilgan" in page
+    assert "Qayta tekshirish" in page and 'hx-trigger="every 1s"' not in page
+    token = csrf(admin, "/tools")
+    assert admin.post("/tools/run", data={"action": "check", "csrf_token": token}).status_code == 200
+    latest = setup.latest_task(db)
+    assert latest is not None and latest.action == "check" and latest.status == "queued"
+
+
 def test_digest_mismatch_banner_regression(admin: TestClient) -> None:
     """``state.tools.items`` Jinja’da ``dict.items`` bo‘lib qolgan va har sahifa 500 qaytargan."""
     state = {"docker": {"status": "green"},

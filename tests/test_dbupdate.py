@@ -8,6 +8,8 @@ import pytest
 
 from bulutskan.core.models import Tool
 from bulutskan.scanner.dbupdate import (
+    NO_SPACE_HINT,
+    clean_error,
     database_status,
     detect_proxy,
     mask_proxy,
@@ -19,7 +21,7 @@ from bulutskan.scanner.dbupdate import (
 from bulutskan.scanner.docker import DockerClient
 from bulutskan.scanner.tools import verify_tools
 from tests.conftest import NATIJALAR
-from tests.fakes import FakeDocker
+from tests.fakes import JAVA_DB_NO_SPACE, FakeDocker
 
 
 @pytest.mark.parametrize(
@@ -66,6 +68,10 @@ def test_update_uses_network_and_proxy_only_here(settings) -> None:
         assert ("--network", "bridge") in pairs
         assert ("--env", "HTTPS_PROXY=http://host.docker.internal:3128") in pairs
         assert ("--cap-drop", "ALL") in pairs and "--read-only" in cmd
+        # Vaqtinchalik fayllar diskda: Trivy Java arxivi (~965 MB) 512 MB tmpfs’ga sig‘maydi
+        assert ("--env", "TMPDIR=/scratch") in pairs
+        assert FakeDocker._mounts(cmd)["/scratch"][1] is False
+    assert not any(settings.workdir.iterdir())  # vaqtinchalik katalog o‘chirildi
     status_run = [c for c in fake.runs() if c[-2:] == ["db", "status"]][0]
     assert ("--network", "none") in set(zip(status_run, status_run[1:], strict=False))
 
@@ -90,6 +96,37 @@ def test_failed_update_hides_proxy_in_error(settings) -> None:
     assert not results[0].ok
     assert results[0].error is not None and "parol" not in results[0].error
     assert "parol" not in settings.db_state_file.read_text(encoding="utf-8")
+
+
+def test_java_db_failure_shows_cause_not_progress_bar(settings, monkeypatch) -> None:
+    """Regressiya (Windows, 2026-12-06): ustada xato o‘rnida faqat progress bar ko‘rinardi."""
+    fake = FakeDocker(settings)
+    fake.install_tools()
+    monkeypatch.setattr(FakeDocker, "_has_disk_tmpdir", classmethod(lambda cls, argv, mounts: False))
+    client = DockerClient(fake)
+    results = update_databases(client, verify_tools(client, fake.registry, settings.tool_lock_file), settings,
+                               which=("trivy-java",))
+    error = results[0].error
+    assert not results[0].ok and error is not None
+    assert error.startswith(NO_SPACE_HINT)
+    assert "FATAL" in error and "no space left on device" in error
+    assert "MiB p/s" not in error and "964.90 MiB" not in error
+    assert len(error) < len(NO_SPACE_HINT) + 802
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected", "absent"),
+    [
+        (JAVA_DB_NO_SPACE.decode(), "FATAL Fatal error run error:", "52.37%"),
+        ("1.2 MiB / 30 MiB [==>____] 4%\r[0000] ERROR failed to load vulnerability db: checksum mismatch\n",
+         "[0000] ERROR failed to load vulnerability db: checksum mismatch", "MiB"),
+        ("12 MiB / 144 MiB [-->______] 8.3%\rdial tcp: lookup mirror.gcr.io: no such host\n",
+         "dial tcp: lookup mirror.gcr.io: no such host", "144 MiB"),
+    ],
+)
+def test_clean_error(raw: str, expected: str, absent: str) -> None:
+    out = clean_error(raw)
+    assert expected in out and absent not in out
 
 
 def test_unknown_database_name(settings) -> None:

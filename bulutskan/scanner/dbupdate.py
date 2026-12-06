@@ -22,7 +22,7 @@ from bulutskan.config import Settings
 from bulutskan.core.models import Tool
 from bulutskan.scanner.docker import ContainerSpec, DockerClient, Mount
 from bulutskan.scanner.tools import IntegrityReport
-from bulutskan.security.workspace import new_uid
+from bulutskan.security.workspace import Workspace, new_uid
 
 DB_NAMES: tuple[str, ...] = ("trivy", "trivy-java", "grype")
 DB_LABELS = {"trivy": "Trivy asosiy bazasi", "trivy-java": "Trivy Java bazasi", "grype": "Grype bazasi"}
@@ -76,6 +76,36 @@ def _scrub(text: str, proxy: str | None) -> str:
     return out[-2000:]
 
 
+# Yuklash jarayoni qatorlari: "505.33 MiB / 964.90 MiB [------>____] 52.37% 3.02 MiB p/s ETA 2m31s"
+_PROGRESS = re.compile(r"\d+(?:\.\d+)?\s*[KMG]?i?B\s*/\s*\d+(?:\.\d+)?\s*[KMG]?i?B|\[[-=>_ ]{5,}\]")
+# Trivy: "2026-12-06T09:01:26Z\tFATAL\t…", Grype: "[0000] ERROR …"
+_LOG_ERROR = re.compile(r"(?:\d{4}-\d{2}-\d{2}T[\d:.]+Z?\s+|\[\d+\]\s+)?(?:FATAL|ERROR)\b")
+NO_SPACE_HINT = ("Joy yetmadi (no space left on device). C: diskdagi bo‘sh joyni va Docker Desktop disk "
+                 "hajmini (Settings → Resources) tekshiring. ")
+
+
+def clean_error(text: str, limit: int = 800) -> str:
+    """Vosita xatosidan foydalanuvchi o‘qiy oladigan qismni ajratadi.
+
+    Trivy va Grype stderr’iga yuklash jarayonini (progress bar) yozadi: xato
+    matnining oxirgi 2000 belgisi faqat shu qatorlardan iborat bo‘lib, asl sabab
+    ko‘rinmay qolardi. Oxirgi ``FATAL``/``ERROR`` yozuvi bo‘lsa, shu yerdan
+    olinadi; bo‘lmasa progress qatorlari tashlab yuboriladi.
+    """
+    matches = list(_LOG_ERROR.finditer(text))
+    if matches:
+        out = text[matches[-1].start():]
+    else:
+        lines = [ln.strip() for ln in re.split(r"[\r\n]+", text)]
+        out = "\n".join(ln for ln in lines if ln and not _PROGRESS.search(ln))
+    out = re.sub(r"[ \t]+", " ", out).strip()
+    if len(out) > limit:
+        out = "…" + out[-limit:]
+    if "no space left on device" in out:
+        out = NO_SPACE_HINT + out
+    return out
+
+
 @dataclass
 class DbUpdateResult:
     """Bitta bazani yangilash natijasi."""
@@ -93,13 +123,16 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-def _spec(settings: Settings, name: str, image: str, args: tuple[str, ...], cache: Path, env: dict[str, str], network: str) -> ContainerSpec:
+def _spec(settings: Settings, name: str, image: str, args: tuple[str, ...], cache: Path, env: dict[str, str],
+          network: str, scratch: Path) -> ContainerSpec:
+    # Vaqtinchalik fayllar diskda (``/scratch``), xotiradagi ``/tmp`` da emas: Trivy Java bazasi
+    # (~965 MB arxiv) 512 MB tmpfs’ga sig‘masdi va "no space left on device" bilan yiqilardi.
     return ContainerSpec(
         image=image,
         args=args,
         name=f"bulutskan-db-{name}-{new_uid()[:12]}",
-        mounts=(Mount(cache, "/cache", read_only=False),),
-        env=env,
+        mounts=(Mount(cache, "/cache", read_only=False), Mount(scratch, "/scratch", read_only=False)),
+        env={**env, "TMPDIR": "/scratch"},
         network=network,
         cpus=settings.container_cpus,
         memory=settings.container_memory,
@@ -123,32 +156,38 @@ def update_databases(
     settings.trivy_cache.mkdir(parents=True, exist_ok=True)
     settings.grype_cache.mkdir(parents=True, exist_ok=True)
     results: list[DbUpdateResult] = []
-    jobs: list[tuple[str, ContainerSpec]] = []
-    if "trivy" in which:
-        jobs.append(("trivy", _spec(settings, "trivy", integrity.run_ref(Tool.TRIVY),
-                                    ("image", "--cache-dir", "/cache", "--download-db-only"),
-                                    settings.trivy_cache, env, "bridge")))
-    if "trivy-java" in which:
-        jobs.append(("trivy-java", _spec(settings, "trivyjava", integrity.run_ref(Tool.TRIVY),
-                                         ("image", "--cache-dir", "/cache", "--download-java-db-only"),
-                                         settings.trivy_cache, env, "bridge")))
-    if "grype" in which:
-        jobs.append(("grype", _spec(settings, "grype", integrity.run_ref(Tool.GRYPE), ("db", "update"),
-                                    settings.grype_cache, {**env, "GRYPE_DB_CACHE_DIR": "/cache",
-                                                           "GRYPE_CHECK_FOR_APP_UPDATE": "false"}, "bridge")))
-    for name, spec in jobs:
-        started = _now()
-        res = client.run_container(spec, timeout=settings.db_update_timeout_s)
-        ok = res.returncode == 0 and not res.timed_out
-        error = None
-        if not ok:
-            error = "Vaqt tugadi" if res.timed_out else _scrub(res.stderr_text.strip(), proxy) or f"Chiqish kodi {res.returncode}"
-        metadata = None
-        if ok and name == "grype":
-            metadata = read_grype_metadata(settings.grype_cache) or grype_status(client, integrity, settings)
-        elif ok:
-            metadata = read_trivy_metadata(settings.trivy_cache / ("db" if name == "trivy" else "java-db"))
-        results.append(DbUpdateResult(name, ok, started, _now(), res.duration_s, error, metadata))
+    ws = Workspace(settings.workdir).create()
+    try:
+        jobs: list[tuple[str, ContainerSpec]] = []
+        if "trivy" in which:
+            jobs.append(("trivy", _spec(settings, "trivy", integrity.run_ref(Tool.TRIVY),
+                                        ("image", "--cache-dir", "/cache", "--download-db-only"),
+                                        settings.trivy_cache, env, "bridge", ws.scratch)))
+        if "trivy-java" in which:
+            jobs.append(("trivy-java", _spec(settings, "trivyjava", integrity.run_ref(Tool.TRIVY),
+                                             ("image", "--cache-dir", "/cache", "--download-java-db-only"),
+                                             settings.trivy_cache, env, "bridge", ws.scratch)))
+        if "grype" in which:
+            jobs.append(("grype", _spec(settings, "grype", integrity.run_ref(Tool.GRYPE), ("db", "update"),
+                                        settings.grype_cache, {**env, "GRYPE_DB_CACHE_DIR": "/cache",
+                                                               "GRYPE_CHECK_FOR_APP_UPDATE": "false"}, "bridge",
+                                        ws.scratch)))
+        for name, spec in jobs:
+            started = _now()
+            res = client.run_container(spec, timeout=settings.db_update_timeout_s)
+            ok = res.returncode == 0 and not res.timed_out
+            error = None
+            if not ok:
+                error = ("Vaqt tugadi" if res.timed_out
+                         else clean_error(_scrub(res.stderr_text, proxy)) or f"Chiqish kodi {res.returncode}")
+            metadata = None
+            if ok and name == "grype":
+                metadata = read_grype_metadata(settings.grype_cache) or grype_status(client, integrity, settings)
+            elif ok:
+                metadata = read_trivy_metadata(settings.trivy_cache / ("db" if name == "trivy" else "java-db"))
+            results.append(DbUpdateResult(name, ok, started, _now(), res.duration_s, error, metadata))
+    finally:
+        ws.cleanup()
     _record(settings.db_state_file, results, proxy_used=proxy is not None)
     return results
 

@@ -24,6 +24,17 @@ from tests.conftest import IAC_RUN, IMAGES_DIR, file_stem
 
 CHECKOV_ID = "sha256:" + "c" * 64
 
+# Windows’dagi haqiqiy sinovdan (2026-12-06): stderr oxiri progress bar bilan to‘lgan, sabab esa FATAL qatorida.
+_BAR = "505.33 MiB / 964.90 MiB [----------------------->____________________] 52.37% 3.02 MiB p/s ETA 2m31s"
+JAVA_DB_NO_SPACE = (
+    "2026-12-06T08:59:17Z\tINFO\t[javadb] Downloading Java DB...\n"
+    + "\r".join([_BAR] * 40)
+    + "2026-12-06T09:01:26Z\tFATAL\tFatal error\trun error: init error: DB error: Java DB error: OCI artifact "
+    "error: failed to download Java DB: failed to download artifact from mirror.gcr.io/aquasec/trivy-java-db:1: "
+    "oci download error: copy error: write /tmp/trivy-4048510235/oci-download-3569014410/javadb.tar.gz: "
+    "no space left on device\n"
+).encode()
+
 
 def make_docker_archive(path: Path) -> None:
     """``docker save`` natijasiga o‘xshash minimal arxiv (manifest.json bilan)."""
@@ -111,6 +122,12 @@ class FakeDocker:
                 out[key] = value
         return out
 
+    @classmethod
+    def _has_disk_tmpdir(cls, argv: Sequence[str], mounts: dict[str, tuple[Path, bool]]) -> bool:
+        """TMPDIR yozish mumkin bo‘lgan, diskdagi (bind mount) katalogga ko‘rsatadimi."""
+        tmpdir = cls._envs(argv).get("TMPDIR")
+        return bool(tmpdir) and tmpdir in mounts and not mounts[tmpdir][1]
+
     @staticmethod
     def _ok(argv: Sequence[str], stdout: bytes = b"", code: int = 0, stderr: bytes = b"") -> RunResult:
         return RunResult(list(argv), code, stdout, stderr, 0.01)
@@ -154,6 +171,9 @@ class FakeDocker:
         if tool in self.fail:
             code, err = self.fail[tool]
             return self._ok(argv, code=code, stderr=err.encode())
+        if "--download-java-db-only" in args and not self._has_disk_tmpdir(argv, mounts):
+            # Haqiqiy Trivy 0.76.1 kabi: ~965 MB arxiv TMPDIR’ga (sukut bo‘yicha 512 MB tmpfs /tmp) yoziladi.
+            return self._ok(argv, code=1, stderr=JAVA_DB_NO_SPACE)
         if "--download-db-only" in args or "--download-java-db-only" in args:
             cache = mounts["/cache"][0]
             sub = "db" if "--download-db-only" in args else "java-db"

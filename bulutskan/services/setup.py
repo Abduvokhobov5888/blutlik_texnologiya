@@ -181,7 +181,7 @@ def run_action(action: str, settings: Settings, client: DockerClient, progress: 
             results.extend(update_databases(client, report, settings, (name,)))
         failed = [r for r in results if not r.ok]
         if failed:
-            raise RuntimeError("; ".join(f"{r.name}: {r.error}" for r in failed))
+            raise RuntimeError("; ".join(f"{DB_LABELS.get(r.name, r.name)}: {r.error}" for r in failed))
         return {"updated": [r.name for r in results], "state": check_state(settings, client)}
     raise ValueError(f"Noma’lum amal: {action}")
 
